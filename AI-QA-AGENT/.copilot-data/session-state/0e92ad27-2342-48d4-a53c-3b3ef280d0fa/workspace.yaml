@@ -1,0 +1,27 @@
+id: 0e92ad27-2342-48d4-a53c-3b3ef280d0fa
+cwd: /home/userfransceska/AI-QA-AGENT
+client_name: sdk
+last_client_name: sdk
+name: |-
+  Actúa como un ingeniero QA Senior especializado
+  en pruebas de software.
+
+  Analiza el siguiente requerimiento:
+
+  Título: Inicio de sesión
+
+  Descripción: El sistema debe permitir iniciar sesión mediante correo electrónico y contraseña. Si las credenciales son incorrectas, debe mostrar un mensaje de error y bloquear el acceso.
+
+  Genera casos de prueba en español que incluyan:
+  - Escenarios positivos.
+  - Escenarios negativos.
+  - Valores límite.
+  - Campos obligatorios.
+  - Otros escenarios relevantes.
+
+  Para c...
+user_named: false
+summary_count: 0
+fork_count: 0
+created_at: 2026-11-26T17:12:26.923Z
+updated_at: 2026-11-26T17:12:27.070Z

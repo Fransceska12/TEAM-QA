@@ -1,0 +1,420 @@
+<!DOCTYPE html>
+<html lang="es">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI QA Agent | Intelligent Testing Platform</title>
+    <link rel="stylesheet" href="/static/css/styles.css">
+</head>
+
+<body>
+
+    <div class="app-container">
+
+        <aside class="sidebar">
+            <div class="brand">
+                <div class="brand-icon">AI</div>
+                <div>
+                    <h2>QA Agent</h2>
+                    <span>Intelligent Testing</span>
+                </div>
+            </div>
+
+            <div class="menu-label">GENERAL</div>
+
+
+            <nav class="navigation">
+                <a href="#" class="nav-item active" data-section="dashboard">▦ Panel principal</a>
+                <a href="#" class="nav-item" data-section="projects">▣ Proyectos</a>
+                <a href="#" class="nav-item" data-section="test-generator">✧ Generador de pruebas IA</a>
+                <a href="#" class="nav-item" data-section="validation">✓ Validación de pruebas</a>
+                <a href="#" class="nav-item" data-section="execution">◉ Ejecución de pruebas</a>
+                <a href="#" class="nav-item" data-section="assistant">◈ Asistente IA</a>
+                <a href="#" class="nav-item" data-section="reports">▤ Informes</a>
+            </nav>
+
+            <div class="sidebar-bottom">
+                <div class="system-status">
+                    <span class="status-dot"></span>
+                    System operational
+                </div>
+                <p>AI QA Agent v0.1.0</p>
+            </div>
+        </aside>
+
+        <main class="main-content">
+
+            <header class="topbar">
+                <div>
+                    <p class="breadcrumb">Workspace / Overview</p>
+                    <h1>Dashboard</h1>
+                </div>
+
+                <div class="user-profile">
+                    <div class="avatar">QA</div>
+                    <div>
+                        <strong>QA Administrator</strong>
+                        <span>Project Manager</span>
+                    </div>
+                </div>
+            </header>
+
+
+            <section class="welcome-section" data-page="dashboard">
+                <div>
+                    <span class="eyebrow">ASEGURAMIENTO INTELIGENTE DE CALIDAD</span>
+                    <h2>Bienvenido a AI QA Agent</h2>
+                    <p>Gestiona, genera y ejecuta pruebas de software con inteligencia artificial.</p>
+                </div>
+                <div class="welcome-decoration">✧</div>
+            </section>
+
+            <section class="welcome-section" data-page="dashboard">
+
+                <article class="metric-card">
+                    <span class="metric-label">Proyectos totales</span>
+                    <h2 id="total-projects">0</h2>
+                    <span class="metric-note">Proyectos registrados</span>
+                </article>
+
+                <article class="metric-card">
+                    <span class="metric-label">Casos de prueba</span>
+                    <h2>0</h2>
+                    <span class="metric-note">Casos de prueba generados</span>
+                </article>
+
+                <article class="metric-card">
+                    <span class="metric-label">Pruebas exitosas</span>
+                    <h2>0</h2>
+                    <span class="metric-note">Ejecuciones aprobadas</span>
+                </article>
+
+                <article class="metric-card">
+                    <span class="metric-label">Pruebas fallidas</span>
+                    <h2>0</h2>
+                    <span class="metric-note">Pendientes de análisis</span>
+                </article>
+
+            </section>
+
+            <section class="content-grid">
+
+                <article class="panel projects-panel" data-page="dashboard projects">
+                    <div class="panel-header">
+                        <div>
+                            <h3>Proyectos recientes</h3>
+                            <p>Tus proyectos de pruebas registrados</p>
+                        </div>
+                        <button class="primary-button" id="new-project-btn">
+                            + Nuevo proyecto
+                        </button>
+                    </div>
+
+                    <div id="projects-list" class="projects-list">
+                        <p class="empty-message">Cargando proyectos...</p>
+                    </div>
+                </article>
+
+
+
+                <article class="panel requirements-panel" data-page="test-generator">
+                    <div class="panel-header">
+                        <div>
+                            <h3>Requerimientos del proyecto</h3>
+                            <p>Gestiona y organiza los requerimientos de tus pruebas</p>
+                        </div>
+                        <button class="primary-button" id="new-requirement-btn">
+                            + Nuevo requerimiento
+                        </button>
+                    </div>
+
+                    <div class="requirements-content">
+                        <div class="requirement-project">
+                            <label for="requirement-project-select">
+                                Seleccionar proyecto
+                            </label>
+                            <select id="requirement-project-select">
+                                <option value="">Selecciona un proyecto...</option>
+                            </select>
+                        </div>
+
+                        <div class="document-upload-section">
+                            <h4>Análisis de documentos con IA</h4>
+                            <p>Sube un documento para extraer automáticamente los requerimientos del proyecto mediante
+                                inteligencia artificial.</p>
+
+                            <form id="document-upload-form">
+                                <div class="form-group">
+                                    <label for="document-file">
+                                        Seleccionar documento
+                                    </label>
+
+                                    <input type="file" id="document-file" accept=".pdf,.docx,.xlsx,.md" required>
+                                </div>
+
+                                <button type="submit" class="primary-button" id="analyze-document-btn">
+                                    Analizar documento con IA
+                                </button>
+                            </form>
+
+                            <div id="document-analysis-result"></div>
+                        </div>
+
+                        <div id="requirements-list">
+                            <p class="empty-message">
+                                Selecciona un proyecto para visualizar sus requerimientos.
+                            </p>
+                        </div>
+                    </div>
+                </article>
+            
+<article class="panel use-cases-panel" data-page="test-generator">
+
+    <div class="panel-header">
+        <div>
+            <h3>Casos de uso identificados por IA</h3>
+            <p>Revisa los procesos funcionales extraídos de tus documentos.</p>
+        </div>
+    </div>
+
+    <div id="use-cases-list">
+        <p class="empty-message">
+            Los casos de uso identificados aparecerán aquí después de analizar un documento.
+        </p>
+    </div>
+
+</article>
+
+<article class="panel" data-page="test-generator">
+    <div class="panel-header">
+        <h3>Escenarios de prueba</h3>
+    </div>
+    <div id="scenarios-list">
+        <p>Selecciona un caso de uso para consultar sus escenarios.</p>
+    </div>
+</article>
+
+<article class="panel" data-page="test-generator">
+    <div class="panel-header">
+        <h3>Casos de prueba por escenario</h3>
+    </div>
+    <div id="scenario-test-cases-list">
+        <p>Los casos de prueba generados aparecerán aquí.</p>
+    </div>
+</article>
+
+                <article class="panel test-cases-panel" data-page="test-generator">
+                    <div class="panel-header">
+                        <div>
+                            <h3>Casos de prueba generados</h3>
+                            <p>Escenarios generados por IA para tus requerimientos</p>
+                        </div>
+                        <button class="primary-button" id="generate-test-cases-btn">
+                            ✨ Generar casos de prueba
+                        </button>
+                    </div>
+
+                    <div class="test-cases-content">
+                        <div class="test-cases-requirement">
+                            <label for="test-case-requirement-select">
+                                Seleccionar requerimiento
+                            </label>
+                            <select id="test-case-requirement-select">
+                                <option value="">Selecciona un requerimiento...</option>
+                            </select>
+                        </div>
+
+                        <div id="test-cases-list">
+                            <p class="empty-message">
+                                Selecciona un requerimiento para visualizar sus casos de prueba.
+                            </p>
+                        </div>
+                    </div>
+                </article>
+
+
+
+                <article class="panel" data-page="validation">
+                    <div class="panel-header">
+                        <div>
+                            <h3>Validación de casos de prueba</h3>
+                            <p>Revisa y valida los casos generados por inteligencia artificial</p>
+                        </div>
+                    </div>
+
+                    <div class="validation-content">
+                        <div class="empty-message">
+                            Los casos de prueba pendientes de validación aparecerán aquí.
+                        </div>
+                    </div>
+                </article>
+
+
+                <article class="panel" data-page="execution">
+                    <div class="panel-header">
+                        <div>
+                            <h3>Ejecución de pruebas</h3>
+                            <p>Gestiona y ejecuta las pruebas de software aprobadas</p>
+                        </div>
+                    </div>
+
+                    <div class="execution-content">
+                        <div class="empty-message">
+                            Aquí aparecerán los casos de prueba aprobados y listos para ejecutar.
+                        </div>
+                    </div>
+                </article>
+
+                <article class="panel" data-page="reports">
+                    <div class="panel-header">
+                        <div>
+                            <h3>Informes y métricas</h3>
+                            <p>Consulta los resultados y el rendimiento de las pruebas de software</p>
+                        </div>
+                    </div>
+
+                    <div class="reports-content">
+                        <div class="empty-message">
+                            Los informes y las métricas de ejecución aparecerán aquí.
+                        </div>
+                    </div>
+                </article>
+
+                <article class="panel ai-panel" data-page="assistant">
+                    <div class="ai-icon">✧</div>
+                    <span class="eyebrow">INTELIGENCIA ARTIFICIAL</span>
+                    <h3>Tu asistente de QA</h3>
+                    <p>Analiza requerimientos, genera casos de prueba e identifica posibles defectos de software.</p>
+                    <button class="secondary-button" id="ai-button">
+                        Explorar asistente IA →
+                    </button>
+                </article>
+
+            </section>
+
+            <!-- MODAL: NEW PROJECT -->
+
+
+            <div class="modal-overlay" id="project-modal">
+                <div class="modal-card">
+
+                    <div class="modal-header">
+                        <div>
+                            <span class="eyebrow">GESTIÓN DE PROYECTOS</span>
+                            <h2>Crear nuevo proyecto</h2>
+                            <p>Registra un nuevo proyecto de pruebas de software.</p>
+                        </div>
+
+                        <button type="button" class="close-modal" id="close-modal">
+                            &times;
+                        </button>
+                    </div>
+
+
+
+                    <form id="project-form">
+
+                        <label for="project-name">Nombre del proyecto</label>
+                        <input type="text" id="project-name" placeholder="Ejemplo: API Bancaria" required>
+
+                        <label for="project-description">Descripción</label>
+                        <textarea id="project-description" placeholder="Describe tu proyecto..." rows="3"></textarea>
+
+                        <label for="project-api">URL base de la API</label>
+                        <input type="url" id="project-api" placeholder="https://api.ejemplo.com">
+
+                        <div class="modal-actions">
+                            <button type="button" class="cancel-button" id="cancel-modal">
+                                Cancelar
+                            </button>
+
+                            <button type="submit" class="primary-button">
+                                Crear proyecto
+                            </button>
+                        </div>
+
+                        <p id="form-message"></p>
+
+                    </form>
+                </div>
+            </div>
+
+
+
+            <!-- MODAL: NEW REQUIREMENT -->
+
+
+            <div class="modal-overlay" id="requirement-modal">
+                <div class="modal-card">
+
+                    <div class="modal-header">
+                        <div>
+                            <span class="eyebrow">GESTIÓN DE REQUERIMIENTOS</span>
+                            <h2>Nuevo requerimiento</h2>
+                            <p>Define lo que tu software necesita realizar.</p>
+                        </div>
+
+                        <button type="button" class="close-modal" id="close-requirement-modal">
+                            &times;
+                        </button>
+                    </div>
+
+                    <form id="requirement-form">
+
+                        <label for="requirement-project">
+                            Proyecto
+                        </label>
+                        <select id="requirement-project" required>
+                            <option value="">Selecciona un proyecto...</option>
+                        </select>
+
+                        <label for="requirement-title">
+                            Título del requerimiento
+                        </label>
+                        <input type="text" id="requirement-title" placeholder="Ejemplo: Validación de inicio de sesión"
+                            required>
+
+                        <label for="requirement-description">
+                            Descripción
+                        </label>
+                        <textarea id="requirement-description" placeholder="Describe lo que debe hacer el sistema..."
+                            rows="4" required></textarea>
+
+                        <label for="requirement-priority">
+                            Prioridad
+                        </label>
+                        <select id="requirement-priority">
+                            <option value="high">Alta</option>
+                            <option value="medium" selected>Media</option>
+                            <option value="low">Baja</option>
+                        </select>
+
+                        <div class="modal-actions">
+                            <button type="button" class="cancel-button" id="cancel-requirement-modal">
+                                Cancelar
+                            </button>
+
+                            <button type="submit" class="primary-button">
+                                Guardar requerimiento
+                            </button>
+                        </div>
+
+                        <p id="requirement-form-message"></p>
+
+                    </form>
+                </div>
+            </div>
+
+
+            <footer>
+                AI QA Agent · Plataforma inteligente de pruebas de software
+            </footer>
+
+        </main>
+    </div>
+
+    <script src="/static/js/app.js?v=2"></script>
+</body>
+
+</html>
