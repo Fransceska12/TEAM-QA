@@ -5,7 +5,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>AI QA Agent | Intelligent Testing Platform</title>
-    <link rel="stylesheet" href="/static/css/styles.css">
+    <link rel="stylesheet" href="/static/css/styles.css?v=3">
 </head>
 
 <body>
@@ -80,20 +80,20 @@
 
                 <article class="metric-card">
                     <span class="metric-label">Casos de prueba</span>
-                    <h2>0</h2>
-                    <span class="metric-note">Casos de prueba generados</span>
+                    <h2 id="total-test-cases">0</h2>
+                    <span class="metric-note">Casos registrados</span>
                 </article>
 
                 <article class="metric-card">
                     <span class="metric-label">Pruebas exitosas</span>
-                    <h2>0</h2>
-                    <span class="metric-note">Ejecuciones aprobadas</span>
+                    <h2 id="total-passed">0</h2>
+                    <span class="metric-note">Último resultado manual</span>
                 </article>
 
                 <article class="metric-card">
                     <span class="metric-label">Pruebas fallidas</span>
-                    <h2>0</h2>
-                    <span class="metric-note">Pendientes de análisis</span>
+                    <h2 id="total-failed">0</h2>
+                    <span class="metric-note">Último resultado manual</span>
                 </article>
 
             </section>
@@ -142,7 +142,8 @@
                         <div class="document-upload-section">
                             <h4>Análisis de documentos con IA</h4>
                             <p>Sube un documento para extraer automáticamente los requerimientos del proyecto mediante
-                                inteligencia artificial.</p>
+                                inteligencia artificial. Si falta detalle operativo, el sistema solicitará un manual
+                                antes de guardar artefactos.</p>
 
                             <form id="document-upload-form">
                                 <div class="form-group">
@@ -151,6 +152,14 @@
                                     </label>
 
                                     <input type="file" id="document-file" accept=".pdf,.docx,.xlsx,.md" required>
+                                </div>
+
+                                <div class="form-group" id="manual-upload-section" hidden>
+                                    <label for="manual-document-file">
+                                        Manual de usuario solicitado
+                                    </label>
+                                    <p id="manual-request-guidance"></p>
+                                    <input type="file" id="manual-document-file" accept=".pdf,.docx,.xlsx,.md">
                                 </div>
 
                                 <button type="submit" class="primary-button" id="analyze-document-btn">
@@ -168,7 +177,7 @@
                         </div>
                     </div>
                 </article>
-            
+
 <article class="panel use-cases-panel" data-page="test-generator">
 
     <div class="panel-header">
@@ -207,8 +216,8 @@
                 <article class="panel test-cases-panel" data-page="test-generator">
                     <div class="panel-header">
                         <div>
-                            <h3>Casos de prueba generados</h3>
-                            <p>Escenarios generados por IA para tus requerimientos</p>
+                            <h3>Casos de prueba por requerimiento</h3>
+                            <p>Ruta alternativa: genera casos directamente desde un requerimiento; luego valídalos en la pestaña correspondiente.</p>
                         </div>
                         <button class="primary-button" id="generate-test-cases-btn">
                             ✨ Generar casos de prueba
@@ -239,13 +248,17 @@
                     <div class="panel-header">
                         <div>
                             <h3>Validación de casos de prueba</h3>
-                            <p>Revisa y valida los casos generados por inteligencia artificial</p>
+                            <p>QA revisa y aprueba o rechaza los casos pendientes antes de registrar una ejecución.</p>
                         </div>
                     </div>
 
                     <div class="validation-content">
-                        <div class="empty-message">
-                            Los casos de prueba pendientes de validación aparecerán aquí.
+                        <label class="workflow-project-label" for="validation-project-select">Proyecto</label>
+                        <select id="validation-project-select" class="workflow-project-select">
+                            <option value="">Selecciona un proyecto...</option>
+                        </select>
+                        <div id="validation-list" class="workflow-list">
+                            <p class="empty-message">Selecciona un proyecto para consultar los casos pendientes.</p>
                         </div>
                     </div>
                 </article>
@@ -255,13 +268,17 @@
                     <div class="panel-header">
                         <div>
                             <h3>Ejecución de pruebas</h3>
-                            <p>Gestiona y ejecuta las pruebas de software aprobadas</p>
+                            <p>Registra manualmente el resultado de casos aprobados. Esta versión no ejecuta scripts automáticamente.</p>
                         </div>
                     </div>
 
                     <div class="execution-content">
-                        <div class="empty-message">
-                            Aquí aparecerán los casos de prueba aprobados y listos para ejecutar.
+                        <label class="workflow-project-label" for="execution-project-select">Proyecto</label>
+                        <select id="execution-project-select" class="workflow-project-select">
+                            <option value="">Selecciona un proyecto...</option>
+                        </select>
+                        <div id="execution-list" class="workflow-list">
+                            <p class="empty-message">Selecciona un proyecto para consultar los casos aprobados.</p>
                         </div>
                     </div>
                 </article>
@@ -270,13 +287,17 @@
                     <div class="panel-header">
                         <div>
                             <h3>Informes y métricas</h3>
-                            <p>Consulta los resultados y el rendimiento de las pruebas de software</p>
+                            <p>Resumen de casos y resultados manuales registrados; no representa cobertura automatizada.</p>
                         </div>
                     </div>
 
                     <div class="reports-content">
-                        <div class="empty-message">
-                            Los informes y las métricas de ejecución aparecerán aquí.
+                        <label class="workflow-project-label" for="reports-project-select">Proyecto</label>
+                        <select id="reports-project-select" class="workflow-project-select">
+                            <option value="">Selecciona un proyecto...</option>
+                        </select>
+                        <div id="reports-summary" class="workflow-list">
+                            <p class="empty-message">Selecciona un proyecto para consultar el resumen.</p>
                         </div>
                     </div>
                 </article>
@@ -285,9 +306,9 @@
                     <div class="ai-icon">✧</div>
                     <span class="eyebrow">INTELIGENCIA ARTIFICIAL</span>
                     <h3>Tu asistente de QA</h3>
-                    <p>Analiza requerimientos, genera casos de prueba e identifica posibles defectos de software.</p>
-                    <button class="secondary-button" id="ai-button">
-                        Explorar asistente IA →
+                    <p>El chat contextual todavía no está disponible. Las funciones de IA implementadas se encuentran en el análisis de documentos y la generación de escenarios y casos.</p>
+                    <button class="secondary-button" id="ai-button" type="button" disabled>
+                        Asistente conversacional próximamente
                     </button>
                 </article>
 
@@ -414,7 +435,7 @@
         </main>
     </div>
 
-    <script src="/static/js/app.js?v=2"></script>
+    <script src="/static/js/app.js?v=3"></script>
 </body>
 
 </html>

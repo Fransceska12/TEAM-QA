@@ -14,6 +14,15 @@ class TestCaseCreate(BaseModel):
     status: Optional[str] = "pending"
 
 
+class TestCaseUpdate(BaseModel):
+    title: str
+    description: str
+    test_type: str
+    expected_result: str
+    test_data: Optional[str] = None
+    steps: Optional[str] = None
+
+
 class TestCaseResponse(BaseModel):
     id: int
     requirement_id: Optional[int] = None

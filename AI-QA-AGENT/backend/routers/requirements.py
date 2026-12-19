@@ -41,6 +41,7 @@ def create_requirement(
     description=requirement.description,
     priority=requirement.priority,
     requirement_type=requirement.requirement_type,
+    source_type=requirement.source_type or "manual",
     acceptance_criteria=requirement.acceptance_criteria,
     source_excerpt=requirement.source_excerpt
 )

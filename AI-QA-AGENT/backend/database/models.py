@@ -38,6 +38,7 @@ class Requirement(Base):
 
     # Información adicional extraída por Copilot
     requirement_type = Column(String(50), nullable=True)
+    source_type = Column(String(30), nullable=False, default="unknown")
     acceptance_criteria = Column(Text, nullable=True)
     source_excerpt = Column(Text, nullable=True)
 

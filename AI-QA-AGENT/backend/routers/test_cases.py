@@ -2,14 +2,15 @@
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
-from sqlalchemy import func
 
 from backend.database.db import get_db
-from backend.database.models import Requirement, TestCase, Scenario
+from backend.database.models import Project, Requirement, TestCase, Scenario
 from backend.schemas.test_case import (
     TestCaseCreate,
+    TestCaseUpdate,
     TestCaseResponse
 )
+from backend.services.project_test_cases import get_project_test_cases
 
 from backend.services.copilot_service import (
     generate_test_cases,
@@ -76,6 +77,27 @@ def list_test_cases(
     return db.query(TestCase).filter(
         TestCase.requirement_id == requirement_id
     ).order_by(TestCase.id.desc()).all()
+
+
+@router.get(
+    "/project/{project_id}",
+    response_model=list[TestCaseResponse]
+)
+def list_project_test_cases(
+    project_id: int,
+    db: Session = Depends(get_db)
+):
+    project = db.query(Project).filter(
+        Project.id == project_id
+    ).first()
+
+    if project is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Proyecto no encontrado"
+        )
+
+    return get_project_test_cases(db, project_id)
 
 
 
@@ -318,6 +340,46 @@ def reject_test_case(
         "test_case_id": test_case.id,
         "status": test_case.status
     }
+
+
+@router.put("/{test_case_id}", response_model=TestCaseResponse)
+def update_test_case(
+    test_case_id: int,
+    update: TestCaseUpdate,
+    db: Session = Depends(get_db)
+):
+    test_case = db.query(TestCase).filter(
+        TestCase.id == test_case_id
+    ).first()
+
+    if test_case is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Caso de prueba no encontrado"
+        )
+
+    if test_case.status != "pending":
+        raise HTTPException(
+            status_code=400,
+            detail="Solo se pueden editar casos pendientes de validación"
+        )
+
+    values = update.model_dump()
+    for field in ("title", "description", "test_type", "expected_result"):
+        values[field] = values[field].strip()
+        if not values[field]:
+            raise HTTPException(
+                status_code=422,
+                detail=f"El campo {field} no puede estar vacío"
+            )
+
+    for field, value in values.items():
+        setattr(test_case, field, value)
+
+    db.commit()
+    db.refresh(test_case)
+    return test_case
+
 
 @router.get("/scenario/{scenario_id}", response_model=list[TestCaseResponse])
 def list_test_cases_by_scenario(

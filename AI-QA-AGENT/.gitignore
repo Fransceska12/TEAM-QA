@@ -1,0 +1,26 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Virtual environments
+.venv/
+.venv-*/
+venv/
+venv-*/
+
+# Local configuration
+.env
+.env.*
+!.env.example
+
+# IDE and Copilot local state
+.vscode/
+.idea/
+.copilot-data/
+
+# Runtime data
+*.db-journal
+*.sqlite-journal

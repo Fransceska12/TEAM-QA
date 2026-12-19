@@ -10,13 +10,13 @@ from backend.database.models import (
     Project,
     Requirement,
     RequirementVersion,
+    Scenario,
     UseCase,
 )
 from backend.services.document_service import extract_text_from_document
 from backend.services.copilot_service import (
-    extract_requirements_from_document,
+    analyze_document_for_ingestion,
     detect_semantic_duplicates,
-    extract_use_cases_from_document,
 )
 
 router = APIRouter(
@@ -61,14 +61,25 @@ def get_content_signature(description, acceptance_criteria, source_excerpt):
 async def analyze_document(
     project_id: int = Form(...),
     file: UploadFile = File(...),
+    manual_file: UploadFile | None = File(None),
     db: Session = Depends(get_db),
 ):
     extension = Path(file.filename or "").suffix.lower()
+    manual_extension = (
+        Path(manual_file.filename or "").suffix.lower()
+        if manual_file
+        else None
+    )
 
     if extension not in ALLOWED_EXTENSIONS:
         raise HTTPException(
             status_code=400,
             detail="Formato no permitido. Utiliza PDF, DOCX, XLSX o MD.",
+        )
+    if manual_file and manual_extension not in ALLOWED_EXTENSIONS:
+        raise HTTPException(
+            status_code=400,
+            detail="Formato de manual no permitido. Utiliza PDF, DOCX, XLSX o MD.",
         )
 
     project = db.query(Project).filter(Project.id == project_id).first()
@@ -93,7 +104,6 @@ async def analyze_document(
                 detail="El archivo está vacío.",
             )
 
-        # 1. Extraer el texto del documento.
         extracted_text = extract_text_from_document(
             file_content=content,
             filename=file.filename,
@@ -105,119 +115,53 @@ async def analyze_document(
                 detail="No se pudo extraer texto del documento.",
             )
 
-        # 2. Detectar si el documento contiene casos de uso.
-        use_case_analysis = await extract_use_cases_from_document(
-            document_text=extracted_text,
-        )
-
-        if not isinstance(use_case_analysis, dict):
-            raise ValueError(
-                "La IA no devolvió un análisis válido de casos de uso."
-            )
-
-        extracted_use_cases = use_case_analysis.get("use_cases", [])
-
-        if not isinstance(extracted_use_cases, list):
-            raise ValueError(
-                "La IA no devolvió una lista válida de casos de uso."
-            )
-
-        # 3. Si existen casos de uso en el documento, guardarlos
-        # para que QA pueda revisarlos.
-        if use_case_analysis.get("contains_use_cases") and extracted_use_cases:
-
-            existing_use_case_titles = {
-                normalize_text(use_case.title)
-                for use_case in db.query(UseCase)
-                .filter(UseCase.project_id == project_id)
-                .all()
-            }
-
-            saved_use_cases = []
-            skipped_use_cases = 0
-
-            for item in extracted_use_cases:
-
-                if not isinstance(item, dict) or not item.get("title"):
-                    skipped_use_cases += 1
-                    continue
-
-                normalized_title = normalize_text(item["title"])
-
-                if normalized_title in existing_use_case_titles:
-                    skipped_use_cases += 1
-                    continue
-
-                use_case = UseCase(
-                    project_id=project_id,
-                    title=item["title"],
-                    objective=item.get("objective"),
-                    primary_actor=item.get("primary_actor"),
-                    preconditions=item.get("preconditions"),
-                    main_flow=item.get("main_flow"),
-                    alternative_flows=item.get("alternative_flows"),
-                    exceptions=item.get("exceptions"),
-                    postconditions=item.get("postconditions"),
-                    source_type="extracted",
-                    source_excerpt=item.get("source_excerpt"),
-                    status="pending",
+        manual_text = None
+        if manual_file:
+            manual_content = await manual_file.read(MAX_FILE_SIZE + 1)
+            if len(manual_content) > MAX_FILE_SIZE:
+                raise HTTPException(
+                    status_code=413,
+                    detail="El manual supera el límite de 10 MB.",
+                )
+            if not manual_content:
+                raise HTTPException(
+                    status_code=400,
+                    detail="El manual está vacío.",
                 )
 
-                db.add(use_case)
-                saved_use_cases.append(use_case)
-                existing_use_case_titles.add(normalized_title)
-            print("CASOS DETECTADOS:", len(extracted_use_cases))
-            print("CASOS NUEVOS GUARDADOS:", len(saved_use_cases))
-            print("CASOS OMITIDOS:", skipped_use_cases)
-            db.commit()
-
-            for use_case in saved_use_cases:
-                db.refresh(use_case)
-
-            # Recuperar todos los casos de uso del proyecto
-            all_use_cases = (
-                db.query(UseCase)
-                .filter(UseCase.project_id == project_id)
-                .order_by(UseCase.id.asc())
-                .all()
+            manual_text = extract_text_from_document(
+                file_content=manual_content,
+                filename=manual_file.filename or "",
             )
+            if not manual_text or not manual_text.strip():
+                raise HTTPException(
+                    status_code=422,
+                    detail="No se pudo extraer texto del manual.",
+                )
+
+        analysis = await analyze_document_for_ingestion(
+            document_text=extracted_text,
+            manual_text=manual_text,
+        )
+        assessment = analysis["assessment"]
+
+        if assessment["requires_manual"] and manual_text is None:
             return {
-                "message": "Se extrajeron casos de uso del documento.",
-                "filename": file.filename,
+                "document_type": "manual_required",
+                "needs_manual": True,
                 "project_id": project_id,
                 "project_name": project.name,
-                "file_type": extension,
-                "characters_extracted": len(extracted_text),
-                "document_type": "use_cases",
-                "total_use_cases_detected": len(extracted_use_cases),
-                "total_use_cases_saved": len(saved_use_cases),
-                "total_use_cases_skipped": skipped_use_cases,
-                "use_cases": [
-                    {
-                        "id": item.id,
-                        "project_id": item.project_id,
-                        "title": item.title,
-                        "objective": item.objective,
-                        "primary_actor": item.primary_actor,
-                        "preconditions": item.preconditions,
-                        "main_flow": item.main_flow,
-                        "alternative_flows": item.alternative_flows,
-                        "exceptions": item.exceptions,
-                        "postconditions": item.postconditions,
-                        "source_type": item.source_type,
-                        "source_excerpt": item.source_excerpt,
-                        "status": item.status,
-                    }
-                    for item in all_use_cases
-                ],
+                "filename": file.filename,
+                "message": (
+                    "El documento no contiene suficiente detalle operativo. "
+                    "Adjunta el manual de usuario para continuar."
+                ),
+                "manual_request_reason": assessment.get("reason", ""),
+                "information_gaps": assessment["information_gaps"],
             }
 
-        # 2. Analizar el documento con IA.
-        generated_requirements = await extract_requirements_from_document(
-            document_text=extracted_text,
-        )
-        if not isinstance(generated_requirements, list):
-            raise ValueError("La IA no devolvió una lista válida de requisitos.")
+        generated_requirements = analysis["requirements"]
+        extracted_use_cases = analysis["use_cases"]
 
         # 3. Consultar los requisitos existentes del proyecto.
         existing_requirements = (
@@ -253,6 +197,20 @@ async def analyze_document(
             requirement.id: requirement
             for requirement in existing_requirements
         }
+        requirements_by_title = {
+            normalize_text(requirement.title): requirement
+            for requirement in existing_requirements
+        }
+        requirements_by_signature = {}
+        for requirement in existing_requirements:
+            signature = get_content_signature(
+                requirement.description,
+                requirement.acceptance_criteria,
+                requirement.source_excerpt,
+            )
+            if signature:
+                requirements_by_signature[signature] = requirement
+        requirements_by_key = {}
 
         possible_duplicates = []
         proposed_changes = []
@@ -272,6 +230,7 @@ async def analyze_document(
                 continue
 
             if classification == "duplicate":
+                requirements_by_key[new_requirement["key"]] = existing_requirement
                 possible_duplicates.append({
                     "new_requirement": {
                         "title": new_requirement.get("title", ""),
@@ -288,6 +247,7 @@ async def analyze_document(
                 })
 
             elif classification == "modified":
+                requirements_by_key[new_requirement["key"]] = existing_requirement
                 proposed_changes.append({
                     "new_requirement": {
                         "title": new_requirement.get("title", ""),
@@ -361,17 +321,12 @@ async def analyze_document(
             # Comprobar si existe un requisito con el mismo título.
             
             if normalized_title in existing_titles:
-                matching_requirement = next(
-                    (
-                        req for req in existing_requirements
-                        if normalize_text(req.title) == normalized_title
-                    ),
-                    None
-                )
+                matching_requirement = requirements_by_title.get(normalized_title)
 
                 skipped_requirements += 1
 
                 if matching_requirement:
+                    requirements_by_key[item["key"]] = matching_requirement
                     already_reported = any(
                         duplicate["existing_requirement"]["id"]
                         == matching_requirement.id
@@ -439,6 +394,11 @@ async def analyze_document(
             ):
                 skipped_requirements += 1
                 duplicates_by_content += 1
+                matching_requirement = requirements_by_signature.get(
+                    content_signature
+                )
+                if matching_requirement:
+                    requirements_by_key[item["key"]] = matching_requirement
                 continue
 
 
@@ -448,14 +408,19 @@ async def analyze_document(
                 description=item.get("description", ""),
                 priority=item.get("priority", "Media"),
                 requirement_type=item.get("requirement_type"),
+                source_type=item["source_type"],
                 acceptance_criteria=item.get("acceptance_criteria", ""),
                 source_excerpt=item.get("source_excerpt", ""),
             )
             db.add(requirement)
+            db.flush()
             saved_requirements.append(requirement)
+            requirements_by_key[item["key"]] = requirement
             existing_titles.add(normalized_title)
+            requirements_by_title[normalized_title] = requirement
             if content_signature:
                 existing_content_signatures.add(content_signature)
+                requirements_by_signature[content_signature] = requirement
                 # 5. Guardar las modificaciones propuestas para revisión de QA.
         for change in proposed_changes:
             old = change["existing_requirement"]
@@ -516,19 +481,125 @@ async def analyze_document(
 
             # Enviar el ID al frontend.
             change["version_id"] = version.id
-            
+
+        existing_use_cases = (
+            db.query(UseCase)
+            .filter(UseCase.project_id == project_id)
+            .all()
+        )
+        use_cases_by_title = {
+            normalize_text(use_case.title): use_case
+            for use_case in existing_use_cases
+        }
+        saved_use_cases = []
+        processed_use_cases = []
+        saved_scenarios = []
+        skipped_use_cases = 0
+
+        for item in extracted_use_cases:
+            normalized_title = normalize_text(item["title"])
+            use_case = use_cases_by_title.get(normalized_title)
+            if use_case is None:
+                use_case = UseCase(
+                    project_id=project_id,
+                    title=item["title"],
+                    objective=item["objective"],
+                    primary_actor=item["primary_actor"],
+                    preconditions=item["preconditions"],
+                    main_flow=item["main_flow"],
+                    alternative_flows=item["alternative_flows"],
+                    exceptions=item["exceptions"],
+                    postconditions=item["postconditions"],
+                    source_type=item["source_type"],
+                    source_excerpt=item["source_excerpt"],
+                    status="pending",
+                )
+                db.add(use_case)
+                db.flush()
+                saved_use_cases.append(use_case)
+                use_cases_by_title[normalized_title] = use_case
+            else:
+                skipped_use_cases += 1
+            processed_use_cases.append(use_case)
+
+            for requirement_key in item["requirement_keys"]:
+                requirement = requirements_by_key.get(requirement_key)
+                if requirement and requirement not in use_case.requirements:
+                    use_case.requirements.append(requirement)
+
+            existing_scenario_titles = {
+                normalize_text(scenario.title)
+                for scenario in db.query(Scenario)
+                .filter(Scenario.use_case_id == use_case.id)
+                .all()
+            }
+            for scenario_data in item["scenarios"]:
+                normalized_scenario_title = normalize_text(scenario_data["title"])
+                if normalized_scenario_title in existing_scenario_titles:
+                    continue
+                scenario = Scenario(
+                    use_case_id=use_case.id,
+                    title=scenario_data["title"],
+                    description=scenario_data["description"],
+                    scenario_type=scenario_data["scenario_type"],
+                    expected_result=scenario_data["expected_result"],
+                    priority=scenario_data["priority"],
+                    status="pending",
+                )
+                db.add(scenario)
+                saved_scenarios.append(scenario)
+                existing_scenario_titles.add(normalized_scenario_title)
+
         db.commit()
 
         for requirement in saved_requirements:
             db.refresh(requirement)
+        for use_case in saved_use_cases:
+            db.refresh(use_case)
+        for scenario in saved_scenarios:
+            db.refresh(scenario)
+
+        extracted_requirements_only = (
+            any(item["source_type"] == "extracted" for item in generated_requirements)
+            and any(item["source_type"] == "generated" for item in extracted_use_cases)
+        )
+        use_cases_only = (
+            any(item["source_type"] == "inferred" for item in generated_requirements)
+            and any(item["source_type"] == "extracted" for item in extracted_use_cases)
+        )
+        if use_cases_only:
+            analysis_mode = "use_cases_only"
+        elif extracted_requirements_only:
+            analysis_mode = "requirements_only"
+        elif (
+            any(item["source_type"] == "extracted" for item in generated_requirements)
+            and any(item["source_type"] == "extracted" for item in extracted_use_cases)
+        ):
+            analysis_mode = "requirements_and_use_cases"
+        else:
+            analysis_mode = "manual_enriched" if manual_text else "derived"
+
+        disclaimer = assessment.get("disclaimer", "")
+        if manual_text and assessment["quality"] == "insufficient" and not disclaimer:
+            disclaimer = (
+                "El manual de usuario también es incompleto. Los requisitos, "
+                "casos de uso y escenarios generados pueden tener vacíos o "
+                "desviaciones; QA debe revisarlos antes de aprobarlos o ejecutarlos."
+            )
 
         return {
-            "message": "Document analyzed successfully",
+            "message": "Documento analizado; los artefactos quedan pendientes de revisión QA.",
             "filename": file.filename,
             "project_id": project_id,
             "project_name": project.name,
             "file_type": extension,
             "characters_extracted": len(extracted_text),
+            "manual_provided": manual_text is not None,
+            "analysis_mode": analysis_mode,
+            "assessment": {
+                **assessment,
+                "disclaimer": disclaimer,
+            },
             "total_requirements_detected": len(generated_requirements),
             "total_requirements_saved": len(saved_requirements),
             "total_requirements_skipped": skipped_requirements,
@@ -538,6 +609,35 @@ async def analyze_document(
             "total_proposed_changes": len(proposed_changes),
             "duplicates_by_title": duplicates_by_title,
             "duplicates_by_content": duplicates_by_content,
+            "total_use_cases_detected": len(extracted_use_cases),
+            "total_use_cases_saved": len(saved_use_cases),
+            "total_use_cases_skipped": skipped_use_cases,
+            "total_scenarios_saved": len(saved_scenarios),
+            "use_cases": [
+                {
+                    "id": item.id,
+                    "project_id": item.project_id,
+                    "title": item.title,
+                    "objective": item.objective,
+                    "primary_actor": item.primary_actor,
+                    "source_type": item.source_type,
+                    "status": item.status,
+                    "requirement_ids": [
+                        requirement.id for requirement in item.requirements
+                    ],
+                    "scenarios": [
+                        {
+                            "id": scenario.id,
+                            "title": scenario.title,
+                            "scenario_type": scenario.scenario_type,
+                            "expected_result": scenario.expected_result,
+                            "status": scenario.status,
+                        }
+                        for scenario in item.scenarios
+                    ],
+                }
+                for item in processed_use_cases
+            ],
             "requirements": [
                 {
                     "id": item.id,
@@ -548,6 +648,7 @@ async def analyze_document(
                     "requirement_type": item.requirement_type,
                     "acceptance_criteria": item.acceptance_criteria,
                     "source_excerpt": item.source_excerpt,
+                    "source_type": item.source_type,
                 }
                 for item in saved_requirements
             ],
@@ -573,3 +674,5 @@ async def analyze_document(
 
     finally:
         await file.close()
+        if manual_file:
+            await manual_file.close()

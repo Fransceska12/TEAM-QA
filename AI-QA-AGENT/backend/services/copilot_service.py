@@ -1,18 +1,47 @@
 
 
 import json
+import os
+import sys
+from importlib.metadata import version
+from pathlib import Path
 
 from copilot import CopilotClient
 from copilot.session_events import AssistantMessageData
+
+from backend.services.document_analysis import validate_document_analysis
+
+
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+
+
+def create_copilot_client() -> CopilotClient:
+    if os.name == "nt" and "WindowsApps" in sys.base_prefix:
+        sdk_version = version("github-copilot-sdk")
+        runtime_cache = (
+            Path.home()
+            / ".cache"
+            / "ai-qa-agent"
+            / "copilot-sdk"
+            / sdk_version
+        )
+        os.environ.setdefault("COPILOT_CLI_EXTRACT_DIR", str(runtime_cache))
+
+    working_directory = os.getenv(
+        "COPILOT_WORKING_DIRECTORY",
+        str(PROJECT_ROOT),
+    )
+
+    return CopilotClient(
+        working_directory=working_directory,
+    )
 
 
 async def generate_test_cases(
     requirement_title: str,
     requirement_description: str
 ):
-    client = CopilotClient(
-        working_directory="/home/userfransceska/AI-QA-AGENT"
-    )
+    client = create_copilot_client()
 
     prompt = f"""
 Actúa como un ingeniero QA Senior especializado
@@ -23,19 +52,22 @@ Analiza el siguiente requerimiento:
 Título: {requirement_title}
 Descripción: {requirement_description}
 
-Genera casos de prueba en español que incluyan:
-- Escenarios positivos.
-- Escenarios negativos.
-- Valores límite cuando estén especificados.
-- Campos obligatorios.
-- Otros escenarios relevantes.
+Genera casos de prueba en español y revisa estas dimensiones de cobertura:
+- Camino feliz (positive).
+- Alternativas válidas (alternative).
+- Casos límite (boundary), solo si los límites están especificados.
+- Escenarios negativos y manejo de errores (negative o exception).
+Incluye las dimensiones que estén respaldadas por el requerimiento.
+Revisa explícitamente las cuatro dimensiones. Si el requerimiento no aporta
+datos suficientes para una dimensión, no inventes reglas y agrega
+"[VACÍO / DUDA]" con la información que falta en la descripción.
 
 Para cada caso incluye:
 - title
 - description
 - test_type
 - test_data
-- steps
+- steps en español con exactamente tres líneas Gherkin: Dado / Cuando / Entonces.
 - expected_result
 
 Reglas:
@@ -44,6 +76,11 @@ Reglas:
 - Evita casos duplicados.
 - Utiliza criterios de calidad QA.
 - No inventes límites que no estén especificados.
+- Usa `test_type` con uno de estos valores: positive, alternative,
+  boundary, negative o exception.
+- Todo caso nuevo debe quedar pendiente para revisión humana de QA.
+- En `steps`, no enumeres los pasos: usa una línea "Dado", una "Cuando"
+  y una "Entonces".
 - Devuelve exclusivamente un JSON válido.
 - No utilices bloques Markdown ni explicaciones fuera del JSON.
 
@@ -56,7 +93,7 @@ Formato obligatorio:
       "description": "Descripción",
       "test_type": "Positiva o Negativa",
       "test_data": "Datos utilizados",
-      "steps": "1. Primer paso. 2. Segundo paso.",
+      "steps": "Dado que el usuario está en el formulario.\\nCuando envía datos válidos.\\nEntonces el sistema permite el acceso.",
       "expected_result": "Resultado esperado"
     }}
   ]
@@ -132,12 +169,138 @@ Formato obligatorio:
             await client.stop()
 
 
+async def analyze_document_for_ingestion(
+    document_text: str,
+    manual_text: str | None = None,
+):
+    client = create_copilot_client()
+    manual_provided = bool(manual_text and manual_text.strip())
+
+    prompt = f"""
+Actúa como analista funcional y QA Senior. Analiza el contenido recibido
+y prepara un flujo trazable para revisión humana.
+
+DOCUMENTO FUNCIONAL:
+{document_text}
+
+MANUAL DE USUARIO (puede estar vacío):
+{manual_text or "[NO PROPORCIONADO]"}
+
+REGLAS DE DERIVACIÓN:
+1. Si hay requisitos y casos de uso explícitos, extrae ambos, vincula cada
+   caso de uso con las claves de los requisitos que lo sustentan y genera
+   escenarios para cada caso de uso.
+2. Si hay requisitos pero no casos de uso, extrae los requisitos y deriva
+   casos de uso estrictamente desde ellos; vincúlalos con las claves de
+   requisito y genera sus escenarios.
+3. Si hay casos de uso pero no requisitos, extrae los casos de uso e infiere
+   requisitos funcionales verificables a partir de sus flujos; marca esos
+   requisitos con source_type "inferred", vincúlalos y genera escenarios.
+4. Si el documento funcional carece de actor, acción o resultado observable
+   suficiente para derivar un caso verificable, marca requires_manual=true.
+   Si no se proporcionó manual, no generes artefactos todavía: devuelve listas
+   vacías y explica qué información necesitas.
+5. Si se proporcionó manual, no vuelvas a solicitarlo. Si también es
+   incompleto, deriva solo lo respaldado, informa los vacíos en
+   information_gaps y devuelve una advertencia explícita en disclaimer.
+
+REGLAS DE CALIDAD:
+- No inventes reglas, actores, permisos, límites, requisitos ni resultados.
+- Distingue lo explícito de lo inferido mediante source_type:
+  requisitos: "extracted" o "inferred";
+  casos de uso: "extracted" o "generated".
+- Crea claves locales únicas para los artefactos (por ejemplo R1, R2 y CU1).
+  requirement_keys debe referenciar las claves incluidas en requirements.
+- Genera escenarios solo a partir de los flujos y criterios disponibles.
+  Si el manual incompleto no permite escenarios seguros, devuelve una lista
+  vacía para ese caso de uso e informa el vacío.
+- En la descripción de cada escenario, usa Gherkin en español con Dado,
+  Cuando y Entonces; no agregues pasos que no estén respaldados.
+- Utiliza español y valores de prioridad high, medium o low.
+- scenario_type solo puede ser positive, negative, alternative, exception o boundary.
+- Devuelve exclusivamente JSON válido, sin Markdown ni texto adicional.
+
+FORMATO OBLIGATORIO:
+{{
+  "assessment": {{
+    "quality": "sufficient o insufficient",
+    "requires_manual": false,
+    "reason": "Justificación breve",
+    "information_gaps": [],
+    "disclaimer": ""
+  }},
+  "requirements": [
+    {{
+      "key": "R1",
+      "title": "Título",
+      "description": "Requisito verificable",
+      "requirement_type": "Funcional",
+      "priority": "medium",
+      "acceptance_criteria": "Criterio respaldado",
+      "source_excerpt": "Fragmento o base de inferencia",
+      "source_type": "extracted o inferred"
+    }}
+  ],
+  "use_cases": [
+    {{
+      "key": "CU1",
+      "title": "Título del caso de uso",
+      "objective": "Objetivo",
+      "primary_actor": "Actor",
+      "preconditions": "Precondiciones",
+      "main_flow": "Flujo principal",
+      "alternative_flows": "Flujos alternativos",
+      "exceptions": "Excepciones",
+      "postconditions": "Postcondiciones",
+      "source_excerpt": "Fragmento respaldado",
+      "source_type": "extracted o generated",
+      "requirement_keys": ["R1"],
+      "scenarios": [
+        {{
+          "title": "Título del escenario",
+          "description": "Comportamiento comprobable",
+          "scenario_type": "positive",
+          "expected_result": "Resultado respaldado",
+          "priority": "medium"
+        }}
+      ]
+    }}
+  ]
+}}
+
+Si requiere manual antes de generar, usa arrays vacíos. Si el manual fue
+proporcionado pero es insuficiente, requiere_manual debe ser false, quality
+debe ser insufficient e incluye el disclaimer y los vacíos.
+"""
+
+    started = False
+    try:
+        await client.start()
+        started = True
+        session = await client.create_session(model="auto")
+        response = await session.send_and_wait(prompt, timeout=120)
+
+        if not response or not isinstance(response.data, AssistantMessageData):
+            raise RuntimeError("Copilot no devolvió un análisis documental válido.")
+
+        content = response.data.content.strip()
+        if content.startswith("```"):
+            content = content.replace("```json", "", 1)
+            content = content.replace("```", "").strip()
+
+        return validate_document_analysis(
+            json.loads(content),
+            manual_provided=manual_provided,
+        )
+    finally:
+        if started:
+            await client.stop()
+
+
 async def extract_requirements_from_document(
     document_text: str
 ):
-    client = CopilotClient(
-        working_directory="/home/userfransceska/AI-QA-AGENT"
-    )
+    client = create_copilot_client()
 
     prompt = f"""
 Actúa como un analista de requisitos de software
@@ -257,9 +420,7 @@ async def detect_semantic_duplicates(new_requirements, existing_requirements):
     if not new_requirements or not existing_requirements:
         return []
 
-    client = CopilotClient(
-        working_directory="/home/userfransceska/AI-QA-AGENT"
-    )
+    client = create_copilot_client()
 
     prompt = f"""
 Actúa como un especialista Senior en análisis de requisitos
@@ -435,9 +596,7 @@ Si no existen coincidencias relevantes:
 
 
 async def extract_use_cases_from_document(document_text: str):
-    client = CopilotClient(
-        working_directory="/home/userfransceska/AI-QA-AGENT"
-    )
+    client = create_copilot_client()
 
     prompt = f"""
 Actúa como un analista funcional Senior y especialista QA.
@@ -571,9 +730,7 @@ FORMATO:
 
 
 async def generate_scenarios_from_use_case(use_case):
-    client = CopilotClient(
-        working_directory="/home/userfransceska/AI-QA-AGENT"
-    )
+    client = create_copilot_client()
 
     prompt = f"""
 Actúa como un ingeniero QA Senior especializado
@@ -748,9 +905,7 @@ un escenario, no lo inventes.
             await client.stop()
 
 async def generate_test_cases_from_scenario(scenario):
-    client = CopilotClient(
-        working_directory="/home/userfransceska/AI-QA-AGENT"
-    )
+    client = create_copilot_client()
 
     prompt = f"""
 Actúa como un ingeniero QA Senior.
@@ -776,7 +931,14 @@ PRIORIDAD:
 REGLAS:
 - No inventes reglas de negocio.
 - No inventes datos, permisos ni validaciones.
+- Revisa camino feliz, alternativas válidas, límites y escenarios negativos.
+- Incluye solo los tipos respaldados por el escenario; no inventes límites.
+- Si faltan datos para una dimensión, marca "[VACÍO / DUDA]" en la
+  descripción y deja la aclaración a QA.
 - Incluye pasos claros y ordenados.
+- Redacta `steps` en exactamente tres líneas, sin numeración: una línea
+  "Dado", una línea "Cuando" y una línea "Entonces". Conserva el lenguaje
+  funcional; no inventes identificadores técnicos.
 - Incluye datos de prueba solo cuando estén respaldados
   por la información disponible.
 - Cada caso debe tener un resultado esperado.
@@ -794,7 +956,7 @@ FORMATO:
             "description": "Descripción",
             "test_type": "positive",
             "test_data": "Datos de prueba",
-            "steps": "1. Primer paso\\n2. Segundo paso",
+            "steps": "Dado que se cumple la precondición.\\nCuando ocurre la acción del escenario.\\nEntonces se observa el resultado esperado.",
             "expected_result": "Resultado esperado"
         }}
     ]
@@ -802,6 +964,8 @@ FORMATO:
 
 test_type solo puede ser:
 positive, negative, alternative, exception, boundary.
+Genera los casos pertinentes por tipo de cobertura sin repetir el mismo
+comportamiento; si el escenario no aporta una base para un tipo, no lo inventes.
 """
 
     started = False

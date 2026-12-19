@@ -1650,6 +1650,151 @@ footer {
     font-weight: 600;
 }
 
+.panel[data-page="validation"],
+.panel[data-page="execution"],
+.panel[data-page="reports"],
+.panel[data-page="assistant"] {
+    grid-column: 1 / -1;
+}
+
+.workflow-note-box {
+    margin-top: 16px;
+    color: var(--muted);
+    font-size: 12px;
+    line-height: 1.6;
+}
+
+.workflow-project-label {
+    display: block;
+    margin-bottom: 8px;
+    color: var(--muted);
+    font-size: 12px;
+}
+
+.workflow-project-select {
+    width: 100%;
+    max-width: 440px;
+    margin-bottom: 18px;
+}
+
+.workflow-list {
+    display: grid;
+    gap: 14px;
+}
+
+.workflow-card {
+    padding: 18px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--surface-hover);
+}
+
+.workflow-card h4 {
+    margin-bottom: 10px;
+    font-size: 14px;
+}
+
+.workflow-card p {
+    margin: 7px 0;
+    color: var(--muted);
+    font-size: 12px;
+    line-height: 1.6;
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+}
+
+.workflow-card .workflow-status {
+    display: inline-block;
+    margin: 4px 0 10px;
+    padding: 5px 9px;
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    color: var(--text);
+    font-size: 11px;
+}
+
+.workflow-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 14px;
+}
+
+.workflow-actions button {
+    border: 0;
+    border-radius: 7px;
+    padding: 9px 12px;
+    color: white;
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.workflow-actions button:disabled {
+    cursor: wait;
+    opacity: 0.65;
+}
+
+.workflow-form {
+    display: grid;
+    gap: 10px;
+    margin-top: 14px;
+    padding-top: 14px;
+    border-top: 1px solid var(--border);
+}
+
+.workflow-form label {
+    color: var(--muted);
+    font-size: 11px;
+}
+
+.workflow-form textarea,
+.workflow-form select,
+.workflow-form input {
+    width: 100%;
+}
+
+.workflow-metrics {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+    gap: 12px;
+    margin: 14px 0;
+}
+
+.workflow-metric {
+    padding: 15px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--surface-hover);
+}
+
+.workflow-metric strong {
+    display: block;
+    margin-bottom: 6px;
+    color: var(--muted);
+    font-size: 11px;
+}
+
+.workflow-metric span {
+    font-size: 22px;
+    font-weight: 700;
+}
+
+.workflow-alert {
+    padding: 12px;
+    border: 1px solid #8a6731;
+    border-radius: 8px;
+    background: #8a67311c;
+    color: #e8c98c;
+    font-size: 12px;
+    line-height: 1.6;
+}
+
+.ai-panel button:disabled {
+    cursor: not-allowed;
+    opacity: 0.7;
+}
+
 
 /* ==================================
    PROPUESTAS DE MODIFICACIÓN - QA

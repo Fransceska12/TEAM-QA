@@ -1,5 +1,7 @@
 
 
+let pendingDocumentForManual = null;
+
 document.addEventListener("DOMContentLoaded", () => {
     loadProjects();
 
@@ -63,7 +65,15 @@ document.addEventListener("DOMContentLoaded", () => {
         "submit",
         analyzeDocument
     );
-    requirementProjectSelect.addEventListener("change", () => {
+    requirementProjectSelect.addEventListener("change", event => {
+        if (
+            pendingDocumentForManual &&
+            pendingDocumentForManual.projectId !== event.target.value
+        ) {
+            pendingDocumentForManual = null;
+            document.getElementById("manual-upload-section").hidden = true;
+            document.getElementById("manual-document-file").value = "";
+        }
         loadRequirements(requirementProjectSelect.value);
     });
     // Cargar casos al seleccionar un requerimiento
@@ -74,6 +84,19 @@ document.addEventListener("DOMContentLoaded", () => {
     testCaseRequirementSelect.addEventListener("change", () => {
         loadTestCases(testCaseRequirementSelect.value);
     });
+
+    document.getElementById("validation-project-select").addEventListener(
+        "change",
+        event => loadValidationCases(event.target.value)
+    );
+    document.getElementById("execution-project-select").addEventListener(
+        "change",
+        event => loadExecutionCases(event.target.value)
+    );
+    document.getElementById("reports-project-select").addEventListener(
+        "change",
+        event => loadProjectReport(event.target.value)
+    );
 
     // Generar casos con Copilot
     const generateTestCasesButton = document.getElementById(
@@ -115,6 +138,20 @@ document.addEventListener("DOMContentLoaded", () => {
 
         document.querySelector(".breadcrumb").textContent =
             `Espacio de trabajo / ${titles[sectionName]}`;
+
+        if (sectionName === "validation") {
+            loadValidationCases(
+                document.getElementById("validation-project-select").value
+            );
+        } else if (sectionName === "execution") {
+            loadExecutionCases(
+                document.getElementById("execution-project-select").value
+            );
+        } else if (sectionName === "reports") {
+            loadProjectReport(
+                document.getElementById("reports-project-select").value
+            );
+        }
     }
 
     navItems.forEach(item => {
@@ -144,6 +181,11 @@ async function loadProjects() {
     const modalProjectSelect = document.getElementById(
         "requirement-project"
     );
+    const workflowProjectSelects = [
+        document.getElementById("validation-project-select"),
+        document.getElementById("execution-project-select"),
+        document.getElementById("reports-project-select")
+    ];
 
     try {
         const response = await fetch("/projects/");
@@ -161,9 +203,10 @@ async function loadProjects() {
         projectsList.innerHTML = "";
 
         // Actualizar selectores de proyectos
-        [requirementSelect, modalProjectSelect].forEach(select => {
+        [requirementSelect, modalProjectSelect, ...workflowProjectSelects].forEach(select => {
             if (!select) return;
 
+            const previousValue = select.value;
             select.innerHTML = '<option value="">Selecciona un proyecto...</option>';
 
             projects.forEach(project => {
@@ -172,7 +215,18 @@ async function loadProjects() {
                 option.textContent = project.name;
                 select.appendChild(option);
             });
+
+            if (projects.some(project => String(project.id) === previousValue)) {
+                select.value = previousValue;
+            } else if (
+                select !== modalProjectSelect &&
+                projects.length > 0
+            ) {
+                select.value = String(projects[0].id);
+            }
         });
+
+        await loadDashboardMetrics();
 
         // Mostrar mensaje si no hay proyectos
         if (projects.length === 0) {
@@ -211,11 +265,481 @@ async function loadProjects() {
             projectsList.appendChild(item);
         });
 
+        const selectedRequirementProject = requirementSelect.value;
+        if (selectedRequirementProject) {
+            await loadRequirements(selectedRequirementProject);
+        }
+
+        await Promise.all([
+            loadValidationCases(
+                document.getElementById("validation-project-select").value
+            ),
+            loadExecutionCases(
+                document.getElementById("execution-project-select").value
+            ),
+            loadProjectReport(
+                document.getElementById("reports-project-select").value
+            )
+        ]);
+
     } catch (error) {
         console.error("Error al cargar proyectos:", error);
 
         projectsList.textContent =
             "No fue posible cargar los proyectos. Verifica la conexión.";
+    }
+}
+
+function translateWorkflowStatus(status) {
+    const labels = {
+        pending: "Pendiente de validación",
+        approved: "Aprobado por QA",
+        rejected: "Rechazado por QA",
+        passed: "Aprobado en ejecución manual",
+        failed: "Fallido en ejecución manual",
+        blocked: "Bloqueado"
+    };
+
+    return labels[status] || status;
+}
+
+async function loadDashboardMetrics() {
+    try {
+        const response = await fetch("/reports/overview");
+        const result = await response.json();
+
+        if (!response.ok) {
+            throw new Error(result.detail || "No se pudieron cargar las métricas.");
+        }
+
+        document.getElementById("total-test-cases").textContent =
+            result.test_cases.total;
+        document.getElementById("total-passed").textContent =
+            result.executions.latest_passed;
+        document.getElementById("total-failed").textContent =
+            result.executions.latest_failed;
+    } catch (error) {
+        console.error("Error al cargar las métricas:", error);
+    }
+}
+
+function createWorkflowCaseCard(testCase) {
+    const card = document.createElement("article");
+    card.className = "workflow-card";
+
+    const title = document.createElement("h4");
+    title.textContent = testCase.title;
+
+    const type = document.createElement("p");
+    type.textContent = `Tipo de prueba: ${testCase.test_type}`;
+
+    const status = document.createElement("span");
+    status.className = "workflow-status";
+    status.textContent = translateWorkflowStatus(testCase.status);
+
+    const description = document.createElement("p");
+    description.textContent = `Descripción: ${testCase.description}`;
+
+    const steps = document.createElement("p");
+    steps.textContent = `Pasos: ${testCase.steps || "No especificados"}`;
+
+    const expected = document.createElement("p");
+    expected.textContent =
+        `Resultado esperado: ${testCase.expected_result}`;
+
+    card.append(title, type, status, description, steps, expected);
+
+    if (testCase.test_data) {
+        const testData = document.createElement("p");
+        testData.textContent = `Datos de prueba: ${testCase.test_data}`;
+        card.appendChild(testData);
+    }
+
+    return card;
+}
+
+function createEditField(form, labelText, name, value, multiline) {
+    const label = document.createElement("label");
+    label.textContent = labelText;
+
+    const field = document.createElement(multiline ? "textarea" : "input");
+    field.name = name;
+    field.value = value || "";
+    field.required = ["title", "description", "test_type", "expected_result"].includes(name);
+
+    if (multiline) {
+        field.rows = name === "steps" ? 4 : 3;
+    } else {
+        field.type = "text";
+    }
+
+    label.appendChild(field);
+    form.appendChild(label);
+}
+
+async function reviewTestCase(testCaseId, action, projectId, actions) {
+    actions.querySelectorAll("button").forEach(button => {
+        button.disabled = true;
+    });
+
+    try {
+        const response = await fetch(
+            `/test-cases/${testCaseId}/${action}`,
+            { method: "POST" }
+        );
+        const result = await response.json();
+
+        if (!response.ok) {
+            throw new Error(result.detail || "No se pudo revisar el caso de prueba.");
+        }
+
+        await Promise.all([
+            loadValidationCases(projectId),
+            loadProjectReport(projectId),
+            loadDashboardMetrics()
+        ]);
+    } catch (error) {
+        alert(error.message);
+        actions.querySelectorAll("button").forEach(button => {
+            button.disabled = false;
+        });
+    }
+}
+
+async function loadValidationCases(projectId) {
+    const container = document.getElementById("validation-list");
+    if (!container) return;
+
+    if (!projectId) {
+        container.innerHTML =
+            '<p class="empty-message">Crea o selecciona un proyecto para consultar los casos.</p>';
+        return;
+    }
+
+    container.textContent = "Cargando casos pendientes...";
+
+    try {
+        const response = await fetch(`/test-cases/project/${projectId}`);
+        const testCases = await response.json();
+
+        if (!response.ok) {
+            throw new Error(testCases.detail || "No se pudieron cargar los casos de prueba.");
+        }
+
+        const pendingCases = testCases.filter(testCase => testCase.status === "pending");
+        container.innerHTML = "";
+
+        if (!pendingCases.length) {
+            container.innerHTML =
+                '<p class="empty-message">No hay casos pendientes de validación en este proyecto.</p>';
+            return;
+        }
+
+        pendingCases.forEach(testCase => {
+            const card = createWorkflowCaseCard(testCase);
+            const actions = document.createElement("div");
+            actions.className = "workflow-actions";
+
+            const editButton = document.createElement("button");
+            editButton.type = "button";
+            editButton.className = "secondary-button";
+            editButton.textContent = "Editar caso";
+
+            const approveButton = document.createElement("button");
+            approveButton.type = "button";
+            approveButton.className = "btn-approve";
+            approveButton.textContent = "Aprobar";
+            approveButton.addEventListener(
+                "click",
+                () => reviewTestCase(testCase.id, "approve", projectId, actions)
+            );
+
+            const rejectButton = document.createElement("button");
+            rejectButton.type = "button";
+            rejectButton.className = "btn-reject";
+            rejectButton.textContent = "Rechazar";
+            rejectButton.addEventListener(
+                "click",
+                () => reviewTestCase(testCase.id, "reject", projectId, actions)
+            );
+
+            editButton.addEventListener("click", () => {
+                if (card.querySelector(".workflow-form")) return;
+
+                const form = document.createElement("form");
+                form.className = "workflow-form";
+                createEditField(form, "Título", "title", testCase.title, false);
+                createEditField(form, "Descripción", "description", testCase.description, true);
+                createEditField(form, "Tipo de prueba", "test_type", testCase.test_type, false);
+                createEditField(form, "Datos de prueba", "test_data", testCase.test_data, true);
+                createEditField(form, "Pasos", "steps", testCase.steps, true);
+                createEditField(form, "Resultado esperado", "expected_result", testCase.expected_result, true);
+
+                const saveButton = document.createElement("button");
+                saveButton.type = "submit";
+                saveButton.className = "primary-button";
+                saveButton.textContent = "Guardar cambios";
+
+                const cancelButton = document.createElement("button");
+                cancelButton.type = "button";
+                cancelButton.className = "secondary-button";
+                cancelButton.textContent = "Cancelar";
+                cancelButton.addEventListener("click", () => form.remove());
+
+                form.append(saveButton, cancelButton);
+                form.addEventListener("submit", async event => {
+                    event.preventDefault();
+                    saveButton.disabled = true;
+
+                    const formData = new FormData(form);
+                    const updatedCase = Object.fromEntries(formData.entries());
+
+                    try {
+                        const updateResponse = await fetch(`/test-cases/${testCase.id}`, {
+                            method: "PUT",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify(updatedCase)
+                        });
+                        const updateResult = await updateResponse.json();
+
+                        if (!updateResponse.ok) {
+                            throw new Error(
+                                updateResult.detail || "No se pudo guardar el caso de prueba."
+                            );
+                        }
+
+                        await loadValidationCases(projectId);
+                        await loadDashboardMetrics();
+                    } catch (error) {
+                        alert(error.message);
+                        saveButton.disabled = false;
+                    }
+                });
+
+                card.appendChild(form);
+            });
+
+            actions.append(editButton, approveButton, rejectButton);
+            card.appendChild(actions);
+            container.appendChild(card);
+        });
+    } catch (error) {
+        container.textContent = error.message;
+    }
+}
+
+async function loadExecutionCases(projectId) {
+    const container = document.getElementById("execution-list");
+    if (!container) return;
+
+    if (!projectId) {
+        container.innerHTML =
+            '<p class="empty-message">Crea o selecciona un proyecto para consultar los casos.</p>';
+        return;
+    }
+
+    container.textContent = "Cargando casos aprobados...";
+
+    try {
+        const [casesResponse, executionsResponse] = await Promise.all([
+            fetch(`/test-cases/project/${projectId}`),
+            fetch(`/test-executions/project/${projectId}`)
+        ]);
+        const testCases = await casesResponse.json();
+        const executions = await executionsResponse.json();
+
+        if (!casesResponse.ok || !executionsResponse.ok) {
+            throw new Error("No se pudieron cargar los casos o sus ejecuciones.");
+        }
+
+        const latestExecutionByCase = new Map();
+        executions.forEach(execution => {
+            if (!latestExecutionByCase.has(execution.test_case_id)) {
+                latestExecutionByCase.set(execution.test_case_id, execution);
+            }
+        });
+
+        const approvedCases = testCases.filter(testCase => testCase.status === "approved");
+        container.innerHTML = "";
+
+        if (!approvedCases.length) {
+            container.innerHTML =
+                '<p class="empty-message">No hay casos aprobados listos para registrar una ejecución. Valida primero los casos pendientes.</p>';
+            return;
+        }
+
+        approvedCases.forEach(testCase => {
+            const card = createWorkflowCaseCard(testCase);
+            const latestExecution = latestExecutionByCase.get(testCase.id);
+
+            if (latestExecution) {
+                const lastResult = document.createElement("p");
+                lastResult.textContent =
+                    `Último resultado: ${translateWorkflowStatus(latestExecution.execution_status)}. ` +
+                    `${latestExecution.actual_result || ""}`;
+                card.appendChild(lastResult);
+            }
+
+            const form = document.createElement("form");
+            form.className = "workflow-form";
+
+            const statusLabel = document.createElement("label");
+            statusLabel.textContent = "Resultado manual";
+            const statusSelect = document.createElement("select");
+            statusSelect.name = "execution_status";
+            statusSelect.required = true;
+            [
+                ["passed", "Pasó"],
+                ["failed", "Falló"],
+                ["blocked", "Bloqueado"]
+            ].forEach(([value, label]) => {
+                const option = document.createElement("option");
+                option.value = value;
+                option.textContent = label;
+                statusSelect.appendChild(option);
+            });
+            statusLabel.appendChild(statusSelect);
+
+            const actualResultLabel = document.createElement("label");
+            actualResultLabel.textContent = "Resultado observado";
+            const actualResult = document.createElement("textarea");
+            actualResult.name = "actual_result";
+            actualResult.required = true;
+            actualResult.rows = 3;
+            actualResult.placeholder = "Describe qué ocurrió al ejecutar manualmente los pasos.";
+            actualResultLabel.appendChild(actualResult);
+
+            const observationsLabel = document.createElement("label");
+            observationsLabel.textContent = "Observaciones";
+            const observations = document.createElement("textarea");
+            observations.name = "observations";
+            observations.rows = 2;
+            observationsLabel.appendChild(observations);
+
+            const evidenceLabel = document.createElement("label");
+            evidenceLabel.textContent = "Evidencia (opcional: ruta o enlace)";
+            const evidence = document.createElement("input");
+            evidence.type = "text";
+            evidence.name = "evidence";
+            evidenceLabel.appendChild(evidence);
+
+            const submit = document.createElement("button");
+            submit.type = "submit";
+            submit.className = "primary-button";
+            submit.textContent = "Guardar resultado manual";
+
+            form.append(
+                statusLabel,
+                actualResultLabel,
+                observationsLabel,
+                evidenceLabel,
+                submit
+            );
+            form.addEventListener("submit", async event => {
+                event.preventDefault();
+                submit.disabled = true;
+
+                const formData = new FormData(form);
+                const execution = Object.fromEntries(formData.entries());
+                execution.test_case_id = testCase.id;
+
+                try {
+                    const saveResponse = await fetch("/test-executions/", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify(execution)
+                    });
+                    const saveResult = await saveResponse.json();
+
+                    if (!saveResponse.ok) {
+                        throw new Error(
+                            saveResult.detail || "No se pudo guardar la ejecución."
+                        );
+                    }
+
+                    await Promise.all([
+                        loadExecutionCases(projectId),
+                        loadProjectReport(projectId),
+                        loadDashboardMetrics()
+                    ]);
+                } catch (error) {
+                    alert(error.message);
+                    submit.disabled = false;
+                }
+            });
+
+            card.appendChild(form);
+            container.appendChild(card);
+        });
+    } catch (error) {
+        container.textContent = error.message;
+    }
+}
+
+function addReportMetric(container, label, value) {
+    const metric = document.createElement("div");
+    metric.className = "workflow-metric";
+
+    const name = document.createElement("strong");
+    name.textContent = label;
+
+    const count = document.createElement("span");
+    count.textContent = value;
+
+    metric.append(name, count);
+    container.appendChild(metric);
+}
+
+async function loadProjectReport(projectId) {
+    const container = document.getElementById("reports-summary");
+    if (!container) return;
+
+    if (!projectId) {
+        container.innerHTML =
+            '<p class="empty-message">Crea o selecciona un proyecto para consultar el resumen.</p>';
+        return;
+    }
+
+    container.textContent = "Calculando el resumen...";
+
+    try {
+        const response = await fetch(`/reports/project/${projectId}`);
+        const report = await response.json();
+
+        if (!response.ok) {
+            throw new Error(report.detail || "No se pudo cargar el informe.");
+        }
+
+        container.innerHTML = "";
+
+        const title = document.createElement("h4");
+        title.textContent = `Resumen: ${report.project_name}`;
+        container.appendChild(title);
+
+        const caseMetrics = document.createElement("div");
+        caseMetrics.className = "workflow-metrics";
+        addReportMetric(caseMetrics, "Casos totales", report.test_cases.total);
+        addReportMetric(caseMetrics, "Pendientes QA", report.test_cases.pending_validation);
+        addReportMetric(caseMetrics, "Aprobados QA", report.test_cases.approved);
+        addReportMetric(caseMetrics, "Rechazados QA", report.test_cases.rejected);
+        container.appendChild(caseMetrics);
+
+        const executionMetrics = document.createElement("div");
+        executionMetrics.className = "workflow-metrics";
+        addReportMetric(executionMetrics, "Ejecuciones registradas", report.executions.records);
+        addReportMetric(executionMetrics, "Casos con resultado", report.executions.cases_executed);
+        addReportMetric(executionMetrics, "Aprobados (último resultado)", report.executions.latest_passed);
+        addReportMetric(executionMetrics, "Fallidos (último resultado)", report.executions.latest_failed);
+        addReportMetric(executionMetrics, "Bloqueados (último resultado)", report.executions.latest_blocked);
+        addReportMetric(executionMetrics, "Aprobados sin ejecutar", report.executions.approved_cases_not_executed);
+        container.appendChild(executionMetrics);
+
+        const note = document.createElement("p");
+        note.className = "workflow-alert";
+        note.textContent = report.note;
+        container.appendChild(note);
+    } catch (error) {
+        container.textContent = error.message;
     }
 }
 
@@ -460,6 +984,9 @@ async function analyzeDocument(event) {
     ).value;
 
     const fileInput = document.getElementById("document-file");
+    const manualFileInput = document.getElementById("manual-document-file");
+    const manualUploadSection = document.getElementById("manual-upload-section");
+    const manualRequestGuidance = document.getElementById("manual-request-guidance");
 
     const resultContainer = document.getElementById(
         "document-analysis-result"
@@ -475,7 +1002,11 @@ async function analyzeDocument(event) {
         return;
     }
 
-    if (!fileInput.files.length) {
+    const continuingWithManual =
+        pendingDocumentForManual &&
+        pendingDocumentForManual.projectId === projectId;
+
+    if (!continuingWithManual && !fileInput.files.length) {
         resultContainer.textContent =
             "Por favor, selecciona un documento.";
         return;
@@ -483,11 +1014,23 @@ async function analyzeDocument(event) {
 
     const formData = new FormData();
     formData.append("project_id", projectId);
-    formData.append("file", fileInput.files[0]);
+    if (continuingWithManual) {
+        if (!manualFileInput.files.length) {
+            resultContainer.textContent =
+                "Adjunta el manual de usuario solicitado para continuar.";
+            return;
+        }
+        formData.append("file", pendingDocumentForManual.file);
+        formData.append("manual_file", manualFileInput.files[0]);
+    } else {
+        formData.append("file", fileInput.files[0]);
+    }
 
     try {
         analyzeButton.disabled = true;
-        analyzeButton.textContent = "Analizando documento...";
+        analyzeButton.textContent = continuingWithManual
+            ? "Analizando documento y manual..."
+            : "Analizando documento...";
 
         resultContainer.textContent =
             "La inteligencia artificial está analizando tu documento. Por favor, espera...";
@@ -498,176 +1041,199 @@ async function analyzeDocument(event) {
         });
 
         const result = await response.json();
-        
-        alert(JSON.stringify(result, null, 2));
-        console.log("TIPO DE DOCUMENTO:", result.document_type);
-        console.log("CASOS DE USO:", result.use_cases);
-        console.log("TOTAL GUARDADOS:", result.total_use_cases_saved);
-        console.log("MODIFICACIONES PROPUESTAS:", result.proposed_changes);
-        console.table(
-    (result.proposed_changes || []).map(change => ({
-        version_id: change.version_id,
-        requisito: change.existing_requirement.title,
-        id_requisito: change.existing_requirement.id
-    }))
-);
-        
-if (!response.ok) {
-    throw new Error(
-        result.detail || "No se pudo completar el análisis del documento."
-    );
-}
 
-// NUEVO: mostrar casos de uso extraídos por IA
-if (result.document_type === "use_cases") {
-
-    const useCases = result.use_cases || [];
-
-    resultContainer.innerHTML = "";
-
-    const summary = document.createElement("div");
-    summary.className = "analysis-summary";
-
-    const summaryTitle = document.createElement("h3");
-    summaryTitle.textContent = "Análisis de casos de uso completado";
-
-    const summaryText = document.createElement("p");
-    summaryText.textContent =
-        `Se identificaron ${useCases.length} casos de uso. ` +
-        `${result.total_use_cases_saved ?? useCases.length} fueron guardados para revisión de QA.`;
-
-    summary.appendChild(summaryTitle);
-    summary.appendChild(summaryText);
-    resultContainer.appendChild(summary);
-
-    const useCasesContainer = document.getElementById("use-cases-list");
-
-    if (useCasesContainer) {
-        useCasesContainer.innerHTML = "";
-    }
-
-    useCases.forEach(useCase => {
-
-        const card = document.createElement("div");
-        card.className = "analysis-requirement-card";
-
-        const title = document.createElement("h4");
-        title.textContent = useCase.title || "Caso de uso sin título";
-
-        const objective = document.createElement("p");
-        objective.textContent =
-            useCase.objective || useCase.description || "Sin objetivo registrado.";
-
-        const actor = document.createElement("p");
-        actor.textContent =
-            `Actor: ${useCase.actor || useCase.primary_actor || "No especificado"}`;
-
-        const status = document.createElement("span");
-        status.className = "proposal-pending-status";
-        status.textContent = `Estado: ${useCase.status || "pending"}`;
-
-        const actions = document.createElement("div");
-        actions.className = "proposal-actions";
-
-        const approveButton = document.createElement("button");
-        approveButton.textContent = "Aprobar caso de uso";
-        approveButton.className = "btn-approve";
-
-        const rejectButton = document.createElement("button");
-        rejectButton.textContent = "Rechazar caso de uso";
-        rejectButton.className = "btn-reject";
-
-        
-async function reviewUseCase(action) {
-    approveButton.disabled = true;
-    rejectButton.disabled = true;
-
-    try {
-        const reviewResponse = await fetch(
-            `/use-cases/${useCase.id}/${action}`,
-            { method: "POST" }
-        );
-
-        const reviewResult = await reviewResponse.json();
-
-        if (!reviewResponse.ok) {
+        if (!response.ok) {
             throw new Error(
-                reviewResult.detail || "No se pudo revisar el caso de uso."
+                result.detail || "No se pudo completar el análisis del documento."
             );
         }
 
-        approveButton.remove();
-        rejectButton.remove();
+        if (result.document_type === "manual_required") {
+            pendingDocumentForManual = {
+                file: fileInput.files[0],
+                projectId
+            };
+            const gaps = result.information_gaps || [];
+            manualRequestGuidance.textContent =
+                result.manual_request_reason ||
+                result.message ||
+                "Falta detalle operativo para derivar artefactos confiables.";
+            if (gaps.length) {
+                manualRequestGuidance.textContent +=
+                    ` Información faltante: ${gaps.join("; ")}.`;
+            }
+            manualUploadSection.hidden = false;
+            analyzeButton.textContent = "Continuar con manual de usuario";
+            resultContainer.textContent =
+                "No se guardaron artefactos todavía. Adjunta el manual; el documento original se conserva temporalmente en esta pestaña.";
+            return;
+        }
 
-        if (action === "approve") {
-            status.textContent =
-                "Estado: Aprobado por QA. Generando escenarios...";
+        pendingDocumentForManual = null;
+        manualUploadSection.hidden = true;
+        manualFileInput.value = "";
 
-            const scenarioResponse = await fetch(
-                `/scenarios/generate/${useCase.id}`,
-                { method: "POST" }
-            );
+        if (Array.isArray(result.use_cases) && result.use_cases.length > 0) {
+            const useCases = result.use_cases || [];
+            const saved = result.total_use_cases_saved ?? useCases.length;
+            const skipped = result.total_use_cases_skipped ?? 0;
+            const requirements = result.requirements || [];
 
-            const scenarioResult = await scenarioResponse.json();
+            resultContainer.innerHTML = "";
 
-            if (!scenarioResponse.ok) {
-                throw new Error(
-                    scenarioResult.detail ||
-                    "El caso fue aprobado, pero no se pudieron generar los escenarios."
-                );
+            const summary = document.createElement("div");
+            summary.className = "analysis-summary";
+
+            const summaryTitle = document.createElement("h3");
+            summaryTitle.textContent = "Análisis documental trazable completado";
+
+            const summaryText = document.createElement("p");
+            summaryText.textContent =
+                `Modo: ${result.analysis_mode}. Requerimientos nuevos: ${requirements.length}; ` +
+                `casos de uso nuevos: ${saved}; escenarios nuevos: ${result.total_scenarios_saved ?? 0}. ` +
+                `Casos ya existentes: ${skipped}. Los artefactos nuevos quedan pendientes de revisión QA.`;
+
+            const limitation = document.createElement("p");
+            limitation.className = "workflow-note-box";
+            limitation.textContent = result.assessment?.disclaimer ||
+                (result.assessment?.information_gaps?.length
+                    ? `Vacíos identificados: ${result.assessment.information_gaps.join("; ")}.`
+                    : "Revisa la trazabilidad y la procedencia de los artefactos antes de aprobarlos.");
+
+            summary.append(summaryTitle, summaryText, limitation);
+            resultContainer.appendChild(summary);
+
+            if (requirements.length) {
+                const requirementsSummary = document.createElement("p");
+                requirementsSummary.textContent =
+                    `Requerimientos generados: ${requirements.map(item =>
+                        `${item.title} [${item.source_type}]`
+                    ).join("; ")}`;
+                resultContainer.appendChild(requirementsSummary);
             }
 
-            status.textContent =
-                `Estado: Aprobado por QA. ${scenarioResult.total_saved} escenarios generados.`;
+            const useCasesContainer = document.getElementById("use-cases-list");
+            useCasesContainer.innerHTML = "";
 
-            await loadScenarios(useCase.id);
+            if (!useCases.length) {
+                useCasesContainer.textContent =
+                    "No se encontraron casos de uso para revisar.";
+            }
 
-        } else {
-            status.textContent = "Estado: Rechazado por QA";
+            useCases.forEach(useCase => {
+                const card = document.createElement("div");
+                card.className = "analysis-requirement-card";
+
+                const title = document.createElement("h4");
+                title.textContent = useCase.title || "Caso de uso sin título";
+
+                const objective = document.createElement("p");
+                objective.textContent =
+                    useCase.objective || "Sin objetivo registrado.";
+
+                const origin = document.createElement("p");
+                origin.textContent =
+                    `Origen: ${useCase.source_type}. ` +
+                    `Requerimientos vinculados: ${(useCase.requirement_ids || []).join(", ") || "ninguno"}. ` +
+                    `Escenarios guardados: ${(useCase.scenarios || []).length}.`;
+
+                const actor = document.createElement("p");
+                actor.textContent =
+                    `Actor: ${useCase.primary_actor || "No especificado"}`;
+
+                const currentStatus = useCase.status || "pending";
+                const status = document.createElement("span");
+                status.className = `proposal-${currentStatus}-status`;
+                status.textContent = `Estado: ${translateWorkflowStatus(currentStatus)}`;
+
+                const actions = document.createElement("div");
+                actions.className = "proposal-actions";
+
+                async function reviewUseCase(action) {
+                    actions.querySelectorAll("button").forEach(button => {
+                        button.disabled = true;
+                    });
+
+                    try {
+                        const reviewResponse = await fetch(
+                            `/use-cases/${useCase.id}/${action}`,
+                            { method: "POST" }
+                        );
+                        const reviewResult = await reviewResponse.json();
+
+                        if (!reviewResponse.ok) {
+                            throw new Error(
+                                reviewResult.detail || "No se pudo revisar el caso de uso."
+                            );
+                        }
+
+                        actions.replaceChildren();
+
+                        if (action === "approve") {
+                            status.textContent = "Estado: Aprobado por QA.";
+                            const viewScenariosButton = document.createElement("button");
+                            viewScenariosButton.textContent = "Ver escenarios";
+                            viewScenariosButton.className = "secondary-button";
+                            viewScenariosButton.addEventListener(
+                                "click",
+                                () => loadScenarios(useCase.id)
+                            );
+                            actions.appendChild(viewScenariosButton);
+                            await loadScenarios(useCase.id);
+                        } else {
+                            status.textContent = "Estado: Rechazado por QA";
+                        }
+
+                        await loadDashboardMetrics();
+                    } catch (error) {
+                        console.error("Error al revisar el caso de uso:", error);
+                        alert(error.message);
+                        actions.querySelectorAll("button").forEach(button => {
+                            button.disabled = false;
+                        });
+                    }
+                }
+
+                if (currentStatus === "pending") {
+                    const approveButton = document.createElement("button");
+                    approveButton.textContent = "Aprobar caso de uso";
+                    approveButton.className = "btn-approve";
+                    approveButton.addEventListener(
+                        "click",
+                        () => reviewUseCase("approve")
+                    );
+
+                    const rejectButton = document.createElement("button");
+                    rejectButton.textContent = "Rechazar";
+                    rejectButton.className = "btn-reject";
+                    rejectButton.addEventListener(
+                        "click",
+                        () => reviewUseCase("reject")
+                    );
+
+                    actions.append(approveButton, rejectButton);
+                } else if (currentStatus === "approved") {
+                    const viewScenariosButton = document.createElement("button");
+                    viewScenariosButton.textContent = "Ver escenarios";
+                    viewScenariosButton.className = "secondary-button";
+                    viewScenariosButton.addEventListener(
+                        "click",
+                        () => loadScenarios(useCase.id)
+                    );
+                    actions.appendChild(viewScenariosButton);
+                }
+
+                card.append(title, objective, origin, actor, status, actions);
+                useCasesContainer.appendChild(card);
+            });
+
+            fileInput.value = "";
+            await loadRequirements(projectId);
+            await loadDashboardMetrics();
+            return;
         }
 
-    } catch (error) {
-        console.error("Error al revisar el caso de uso:", error);
-        alert(error.message);
-
-        if (action === "approve") {
-            status.textContent =
-                "Caso aprobado. Revisa la generación de escenarios.";
-        }
-    }
-}
-
-
-        approveButton.addEventListener("click", () => {
-            reviewUseCase("approve");
-        });
-
-        rejectButton.addEventListener("click", () => {
-            reviewUseCase("reject");
-        });
-
-        actions.appendChild(approveButton);
-        actions.appendChild(rejectButton);
-
-        card.appendChild(title);
-        card.appendChild(objective);
-        card.appendChild(actor);
-        card.appendChild(status);
-        card.appendChild(actions);
-
-        if (useCasesContainer) {
-            useCasesContainer.appendChild(card.cloneNode(true));
-        }
-
-        // Los botones funcionales se muestran en el resultado del análisis.
-        resultContainer.appendChild(card);
-    });
-
-    fileInput.value = "";
-    return;
-}
-
-resultContainer.innerHTML = "";
+        resultContainer.innerHTML = "";
 
 
         // Resumen del análisis
@@ -679,12 +1245,19 @@ resultContainer.innerHTML = "";
 
         const summaryText = document.createElement("p");
         summaryText.textContent =
-            `Se detectaron ${result.total_requirements_detected} requerimientos. ` +
+            `Modo: ${result.analysis_mode}. Se detectaron ${result.total_requirements_detected} requerimientos. ` +
             `Se guardaron ${result.total_requirements_saved} requerimientos nuevos. ` +
             `Se encontraron ${result.total_requirements_skipped} posibles duplicados.`;
 
         summary.appendChild(summaryTitle);
         summary.appendChild(summaryText);
+        const assessmentNote = document.createElement("p");
+        assessmentNote.className = "workflow-note-box";
+        assessmentNote.textContent = result.assessment?.disclaimer ||
+            (result.assessment?.information_gaps?.length
+                ? `Vacíos identificados: ${result.assessment.information_gaps.join("; ")}.`
+                : "Los artefactos generados requieren revisión de QA.");
+        summary.appendChild(assessmentNote);
 
         resultContainer.appendChild(summary);
 
@@ -717,7 +1290,7 @@ resultContainer.innerHTML = "";
 
             const priority = document.createElement("span");
             priority.textContent =
-                `Prioridad: ${requirement.priority}`;
+                `Prioridad: ${requirement.priority} | Origen: ${requirement.source_type}`;
 
             card.appendChild(title);
             card.appendChild(description);
@@ -749,7 +1322,6 @@ resultContainer.innerHTML = "";
         }
 
         proposedChanges.forEach(change => {
-            console.log("ENTRÓ AL BLOQUE DE MODIFICACIONES");
             const card = document.createElement("div");
             card.className =
                 "analysis-duplicate-card analysis-proposed-change-card";
@@ -806,9 +1378,7 @@ resultContainer.innerHTML = "";
             card.appendChild(status);
 
             // Botones de revisión de QA
-            console.log("ENTRANDO A CREAR LOS BOTONES", change);
             const actions = document.createElement("div");
-            console.log("CREANDO BOTONES DE REVISIÓN");
             actions.className = "proposal-actions";
 
             const approveButton = document.createElement("button");
@@ -946,7 +1516,9 @@ resultContainer.innerHTML = "";
 
     } finally {
         analyzeButton.disabled = false;
-        analyzeButton.textContent = "Analizar documento con IA";
+        analyzeButton.textContent = pendingDocumentForManual
+            ? "Continuar con manual de usuario"
+            : "Analizar documento con IA";
     }
 }
 
@@ -967,7 +1539,10 @@ async function generateScenarios(useCaseId, button) {
             throw new Error(result.detail || "No se pudieron generar los escenarios.");
         }
 
-        alert(`Se generaron ${result.length ?? result.total_scenarios ?? "los"} escenarios correctamente.`);
+        alert(
+            `Escenarios nuevos: ${result.total_saved}. ` +
+            `Omitidos por duplicado: ${result.total_skipped}.`
+        );
 
         await loadScenarios(useCaseId);
 
@@ -994,7 +1569,19 @@ async function loadScenarios(useCaseId) {
         container.innerHTML = "";
 
         if (!scenarios.length) {
-            container.textContent = "Todavía no hay escenarios para este caso de uso.";
+            const empty = document.createElement("p");
+            empty.className = "empty-message";
+            empty.textContent = "Todavía no hay escenarios para este caso de uso.";
+
+            const generateButton = document.createElement("button");
+            generateButton.textContent = "Generar escenarios con IA";
+            generateButton.className = "primary-button";
+            generateButton.addEventListener(
+                "click",
+                () => generateScenarios(useCaseId, generateButton)
+            );
+
+            container.append(empty, generateButton);
             return;
         }
 
@@ -1090,8 +1677,12 @@ async function generateTestCasesFromScenario(scenarioId, button) {
             throw new Error(result.detail || "No se pudieron generar los casos de prueba.");
         }
 
-        alert("Casos de prueba generados correctamente.");
+        alert(
+            `Casos nuevos: ${result.total_saved}. ` +
+            `Omitidos por duplicado: ${result.total_skipped}.`
+        );
         await loadTestCasesFromScenario(scenarioId);
+        await loadDashboardMetrics();
 
     } catch (error) {
         alert(error.message);
@@ -1149,8 +1740,13 @@ async function loadTestCases(requirementId) {
             type.className = "test-case-badge";
             type.textContent = testCase.test_type || "No especificado";
 
+            const status = document.createElement("span");
+            status.className = "workflow-status";
+            status.textContent = translateWorkflowStatus(testCase.status);
+
             header.appendChild(title);
             header.appendChild(type);
+            header.appendChild(status);
 
             // Descripción
             const descriptionSection = document.createElement("div");
@@ -1221,13 +1817,13 @@ async function generateTestCases() {
     const testCasesList = document.getElementById("test-cases-list");
 
     if (!requirementId) {
-        alert("Please select a requirement first.");
+        alert("Selecciona un requerimiento antes de generar los casos.");
         return;
     }
 
     try {
         button.disabled = true;
-        button.textContent = "Generating with Copilot...";
+        button.textContent = "Generando con Copilot...";
 
         testCasesList.textContent =
             "Copilot está analizando el documento y generando casos de prueba...";
@@ -1240,13 +1836,16 @@ async function generateTestCases() {
         const result = await response.json();
 
         if (!response.ok) {
-            throw new Error(result.detail || "Generation failed.");
+            throw new Error(result.detail || "No se pudieron generar los casos.");
         }
 
         await loadTestCases(requirementId);
+        await loadDashboardMetrics();
 
         alert(
-            `Successfully generated ${result.total_generated} test cases!`
+            `Casos generados por IA: ${result.total_generated}. ` +
+            `Nuevos guardados: ${result.total_saved}. ` +
+            `Omitidos por duplicado: ${result.total_skipped}.`
         );
 
     } catch (error) {
@@ -1255,7 +1854,7 @@ async function generateTestCases() {
 
     } finally {
         button.disabled = false;
-        button.textContent = "✨ Generar Casos de Prueba";
+        button.textContent = "✨ Generar casos de prueba";
     }
 }
 
